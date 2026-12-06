@@ -1,0 +1,914 @@
+<!--
+OVERTIME RULES (CrewClock):
+- Overtime is paid at 1.5x the hourly rate.
+- Daily overtime: billable hours beyond the job's daily overtime threshold in one
+  calendar day are overtime; the rest are regular hours.
+- Weekly overtime: when period totals are computed, regular hours beyond the job's
+  weekly overtime threshold in a Monday-Sunday week are converted to overtime
+  (paid at 1.5x).
+- Live earnings on the Clock tab are a straight estimate: billable hours x rate.
+  Final stored pay uses the full regular/overtime split.
+- Break time is unpaid and is deducted from billable hours.
+- Weeks run Monday to Sunday.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrewClock — Trade Time Clock</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0f172a; color: #ffffff; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 17px; line-height: 1.4; }
+  header { padding: 18px 16px 6px; }
+  header h1 { margin: 0; font-size: 30px; }
+  header p { margin: 4px 0 0; color: #cbd5e1; font-size: 15px; }
+  main { padding: 6px 0 100px; }
+  .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px; margin: 12px; }
+  .card h2 { margin: 0 0 12px; font-size: 20px; }
+  .card h3 { margin: 14px 0 8px; font-size: 17px; }
+  label { display: block; margin: 12px 0 4px; font-weight: 700; }
+  input, select, textarea { width: 100%; min-height: 52px; background: #0f172a; color: #ffffff; border: 1px solid #334155; border-radius: 10px; padding: 10px 12px; font-size: 17px; }
+  input[type="color"] { padding: 4px; height: 56px; }
+  button { min-height: 56px; border: 1px solid #334155; border-radius: 12px; background: #334155; color: #ffffff; font-size: 18px; font-weight: 700; padding: 12px 16px; cursor: pointer; }
+  button:active { opacity: 0.75; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  .btn-green { background: #10b981; border-color: #10b981; color: #ffffff; }
+  .btn-rose { background: #f43f5e; border-color: #f43f5e; color: #ffffff; }
+  .btn-amber { background: #f59e0b; border-color: #f59e0b; color: #0f172a; }
+  .btn-outline { background: transparent; }
+  .btn-big { width: 100%; min-height: 88px; font-size: 28px; letter-spacing: 0.5px; }
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn-row button { flex: 1; }
+  .timer { font-size: 52px; font-weight: 800; text-align: center; letter-spacing: 1px; margin: 8px 0; }
+  .earn { font-size: 26px; font-weight: 800; text-align: center; color: #10b981; }
+  .center { text-align: center; }
+  .muted { color: #cbd5e1; }
+  .pill { display: inline-block; border-radius: 999px; padding: 6px 16px; font-weight: 800; font-size: 16px; }
+  .pill-out { background: #334155; color: #ffffff; }
+  .pill-shift { background: #10b981; color: #ffffff; }
+  .pill-break { background: #f59e0b; color: #0f172a; }
+  .dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
+  .item { border: 1px solid #334155; border-radius: 12px; padding: 12px; margin: 10px 0; }
+  .item .top { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; }
+  .item .sub { color: #cbd5e1; font-size: 15px; margin-top: 4px; }
+  .item .pay { font-size: 20px; font-weight: 800; color: #10b981; margin-top: 6px; }
+  .small-btn { min-height: 44px; font-size: 15px; padding: 8px 12px; }
+  .filter-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+  .filter-bar button { flex: 1; min-height: 48px; font-size: 15px; }
+  .filter-bar button.on { background: #10b981; border-color: #10b981; }
+  .totals { font-size: 18px; line-height: 1.7; }
+  .totals b { color: #10b981; }
+  pre.summary { white-space: pre-wrap; word-wrap: break-word; background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 12px; font-size: 15px; }
+  a.smsbtn { display: block; text-align: center; text-decoration: none; min-height: 56px; line-height: 56px; border-radius: 12px; background: #10b981; color: #ffffff; font-size: 18px; font-weight: 700; }
+  nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #1e293b; border-top: 1px solid #334155; z-index: 10; }
+  nav button { flex: 1; min-height: 68px; background: none; border: none; border-top: 3px solid transparent; border-radius: 0; color: #94a3b8; font-size: 14px; padding: 8px 2px; }
+  nav button.on { color: #10b981; border-top-color: #10b981; }
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 20; padding: 20px; overflow-y: auto; }
+  .modal-bg.open { display: block; }
+  .modal { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px; max-width: 520px; margin: 30px auto; }
+  .modal h2 { margin-top: 0; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CrewClock</h1>
+  <p>Trade time clock. 100% offline — your data stays on this phone.</p>
+</header>
+<main>
+  <!-- CLOCK TAB -->
+  <section id="tab-clock">
+    <div class="card">
+      <h2>Clock In / Out</h2>
+      <label for="jobSelect">Active job</label>
+      <select id="jobSelect"></select>
+      <p id="noJobsHint" class="muted hidden">No jobs yet. Add one on the Jobs tab first.</p>
+      <div class="center" style="margin-top:16px;">
+        <span id="statusPill" class="pill pill-out">Clocked Out</span>
+      </div>
+      <div class="timer" id="timer">00:00:00</div>
+      <p class="center muted" style="margin:0;">Job: <span id="activeJobName">—</span></p>
+      <p class="earn" id="earn">$0.00</p>
+      <p class="center muted" style="margin:0;">Estimated earnings (straight rate)</p>
+      <p class="center" id="breakInfo" style="margin-top:12px;">Break total: 0 min</p>
+      <div style="margin-top:16px;">
+        <button id="punchBtn" class="btn-big btn-green" style="width:100%;">PUNCH IN</button>
+      </div>
+      <div style="margin-top:12px;">
+        <button id="breakBtn" class="btn-amber" style="width:100%;" disabled>START BREAK</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TIMESHEETS TAB -->
+  <section id="tab-timesheets" class="hidden">
+    <div class="card">
+      <h2>Timesheets</h2>
+      <div class="filter-bar" id="filterBar">
+        <button data-filter="week" class="on">This Week</button>
+        <button data-filter="last">Last Week</button>
+        <button data-filter="month">This Month</button>
+        <button data-filter="all">All Time</button>
+      </div>
+      <div class="totals" id="tsTotals" style="margin-top:14px;"></div>
+      <p class="muted" style="font-size:14px;">Period totals apply weekly overtime: regular hours past the job's weekly threshold in a Monday–Sunday week count as overtime.</p>
+      <div style="margin-top:12px;">
+        <button id="addShiftBtn" class="btn-green" style="width:100%;">Add Shift by Hand</button>
+      </div>
+      <div id="shiftList"></div>
+    </div>
+  </section>
+
+  <!-- JOBS TAB -->
+  <section id="tab-jobs" class="hidden">
+    <div class="card">
+      <h2>Jobs</h2>
+      <p class="muted">Set the hourly rate and overtime thresholds for each job or site.</p>
+      <div style="margin-top:12px;">
+        <button id="addJobBtn" class="btn-green" style="width:100%;">Add New Job</button>
+      </div>
+      <div id="jobList"></div>
+    </div>
+  </section>
+
+  <!-- BACKUP TAB -->
+  <section id="tab-backup" class="hidden">
+    <div class="card">
+      <h2>Backup &amp; Settings</h2>
+      <p class="muted">Everything is saved on this phone automatically. No internet needed.</p>
+      <h3>Export</h3>
+      <div class="btn-row">
+        <button id="csvBtn">Download CSV</button>
+        <button id="jsonBtn">Download JSON Backup</button>
+      </div>
+      <p class="muted" style="font-size:14px;">CSV covers the timesheet filter you picked (This Week, Last Week, This Month, or All Time).</p>
+      <h3>Text Summary</h3>
+      <label for="phoneInput">Supervisor phone number (optional, for texting)</label>
+      <input id="phoneInput" type="tel" placeholder="e.g. 6175551234">
+      <pre class="summary" id="summaryText"></pre>
+      <a id="smsBtn" class="smsbtn" href="sms:?body=">Text Summary to Supervisor</a>
+      <h3>Restore</h3>
+      <p class="muted">Pick a JSON backup file you exported before. A bad file changes nothing.</p>
+      <input id="restoreInput" type="file" accept=".json,application/json">
+      <h3>Clear All Data</h3>
+      <p class="muted">Deletes every job and shift on this phone. This cannot be undone.</p>
+      <button id="clearBtn" class="btn-rose" style="width:100%;">Clear All Data</button>
+    </div>
+  </section>
+</main>
+
+<nav id="tabBar">
+  <button data-tab="clock" class="on">Clock</button>
+  <button data-tab="timesheets">Timesheets</button>
+  <button data-tab="jobs">Jobs</button>
+  <button data-tab="backup">Backup</button>
+</nav>
+
+<!-- JOB MODAL -->
+<div class="modal-bg" id="jobModal">
+  <div class="modal">
+    <h2 id="jobModalTitle">Add Job</h2>
+    <label for="jobName">Job name</label>
+    <input id="jobName" type="text" placeholder="e.g. General Site Plumbing">
+    <label for="jobRate">Hourly rate ($/hr)</label>
+    <input id="jobRate" type="number" step="0.01" min="0" value="45">
+    <label for="jobColor">Color tag</label>
+    <input id="jobColor" type="color" value="#10b981">
+    <label for="jobDailyOT">Daily overtime threshold (hours)</label>
+    <input id="jobDailyOT" type="number" step="0.5" min="0" value="8">
+    <label for="jobWeeklyOT">Weekly overtime threshold (hours)</label>
+    <input id="jobWeeklyOT" type="number" step="0.5" min="0" value="40">
+    <div class="btn-row" style="margin-top:18px;">
+      <button id="jobSaveBtn" class="btn-green">Save Job</button>
+      <button id="jobCancelBtn" class="btn-outline">Cancel</button>
+    </div>
+    <div style="margin-top:12px;">
+      <button id="jobDeleteBtn" class="btn-rose hidden" style="width:100%;">Delete This Job</button>
+    </div>
+  </div>
+</div>
+
+<!-- SHIFT MODAL -->
+<div class="modal-bg" id="shiftModal">
+  <div class="modal">
+    <h2 id="shiftModalTitle">Add Shift</h2>
+    <label for="shiftJob">Job</label>
+    <select id="shiftJob"></select>
+    <label for="shiftDate">Date</label>
+    <input id="shiftDate" type="date">
+    <label for="shiftStart">Start time</label>
+    <input id="shiftStart" type="time">
+    <label for="shiftEnd">End time</label>
+    <input id="shiftEnd" type="time">
+    <label for="shiftBreak">Break (minutes, unpaid)</label>
+    <input id="shiftBreak" type="number" step="1" min="0" value="0">
+    <div class="btn-row" style="margin-top:18px;">
+      <button id="shiftSaveBtn" class="btn-green">Save Shift</button>
+      <button id="shiftCancelBtn" class="btn-outline">Cancel</button>
+    </div>
+    <div style="margin-top:12px;">
+      <button id="shiftDeleteBtn" class="btn-rose hidden" style="width:100%;">Delete This Shift</button>
+    </div>
+  </div>
+</div>
+<script>
+"use strict";
+var KEY = "crewclock-web-v1";
+var state = loadState();
+var currentFilter = "week";
+var editingJobId = null;
+var editingShiftId = null;
+var audioCtx = null;
+
+function $(id) { return document.getElementById(id); }
+
+function loadState() {
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (raw) {
+      var s = JSON.parse(raw);
+      if (s && Array.isArray(s.jobs) && Array.isArray(s.shifts)) {
+        return { jobs: s.jobs, shifts: s.shifts, activeShift: s.activeShift || null, supervisorPhone: s.supervisorPhone || "" };
+      }
+    }
+  } catch (e) {}
+  return { jobs: [], shifts: [], activeShift: null, supervisorPhone: "" };
+}
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+function uid() {
+  return "id" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+function pad(n) { return String(n).padStart(2, "0"); }
+function round2(n) { return Math.round(n * 100) / 100; }
+
+function fmtDur(ms) {
+  var s = Math.max(0, Math.floor(ms / 1000));
+  return pad(Math.floor(s / 3600)) + ":" + pad(Math.floor((s % 3600) / 60)) + ":" + pad(s % 60);
+}
+function fmtMoney(n) { return "$" + Number(n).toFixed(2); }
+function fmtDate(ts) {
+  var d = new Date(ts);
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+function fmtTime(ts) {
+  var d = new Date(ts);
+  return pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+function fmtDateNice(ts) {
+  var d = new Date(ts);
+  var days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return days[d.getDay()] + " " + months[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+}
+function dayKey(ts) { return fmtDate(ts); }
+
+function mondayOf(d) {
+  var x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  var day = x.getDay();
+  var diff = (day === 0 ? -6 : 1 - day);
+  x.setDate(x.getDate() + diff);
+  return x;
+}
+function weekKey(ts) { return fmtDate(mondayOf(new Date(ts)).getTime()); }
+
+/* Daily overtime split for one shift.
+   billable = billable hours for this shift.
+   Others = billable hours of other shifts for the same job on the same day.
+   Regular hours are capped so the day total for the job never passes dailyOT. */
+function dailySplit(jobId, rate, dailyOT, billable, day, excludeId) {
+  var others = 0;
+  state.shifts.forEach(function (s) {
+    if (s.jobId === jobId && dayKey(s.startTime) === day && s.id !== excludeId) {
+      others += s.regularHours + s.overtimeHours;
+    }
+  });
+  var regRaw = Math.max(0, Math.min(billable, dailyOT - others));
+  var reg = round2(regRaw);
+  var ot = round2(billable - regRaw);
+  var pay = round2(reg * rate + ot * rate * 1.5);
+  return { regularHours: reg, overtimeHours: ot, totalPay: pay };
+}
+
+/* Period totals with weekly overtime applied.
+   Groups shifts by job + Monday-Sunday week. Within each group, regular hours
+   past the job's weekly threshold convert to overtime at 1.5x. */
+function periodTotals(shifts) {
+  var groups = {};
+  shifts.forEach(function (s) {
+    var k = s.jobId + "|" + weekKey(s.startTime);
+    if (!groups[k]) groups[k] = [];
+    groups[k].push(s);
+  });
+  var th = 0, tr = 0, to = 0, tp = 0;
+  Object.keys(groups).forEach(function (k) {
+    var list = groups[k].slice().sort(function (a, b) { return a.startTime - b.startTime; });
+    var job = null;
+    state.jobs.forEach(function (j) { if (j.id === list[0].jobId) job = j; });
+    var wth = job ? job.weeklyOT : 40;
+    var acc = 0;
+    list.forEach(function (s) {
+      var keep = Math.max(0, Math.min(s.regularHours, wth - acc));
+      var conv = round2(s.regularHours - keep);
+      acc += keep;
+      var ot = round2(s.overtimeHours + conv);
+      var pay = round2(keep * s.rate + ot * s.rate * 1.5);
+      th += s.regularHours + s.overtimeHours;
+      tr += keep;
+      to += ot;
+      tp += pay;
+    });
+  });
+  return { totalHours: round2(th), regularHours: round2(tr), overtimeHours: round2(to), totalPay: round2(tp) };
+}
+
+/* Web Audio tones: rising pitch for punch in, falling pitch for punch out.
+   Created inside the tap handler so the browser allows audio. No audio files. */
+function tone(f0, f1) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    var t = audioCtx.currentTime;
+    var o = audioCtx.createOscillator();
+    var g = audioCtx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + 0.18);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.2, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    o.connect(g);
+    g.connect(audioCtx.destination);
+    o.start(t);
+    o.stop(t + 0.25);
+  } catch (e) {}
+}
+
+function jobById(id) {
+  var found = null;
+  state.jobs.forEach(function (j) { if (j.id === id) found = j; });
+  return found;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/* ---------- CLOCK TAB ---------- */
+
+function renderClock() {
+  var sel = $("jobSelect");
+  var a = state.activeShift;
+  sel.innerHTML = "";
+  if (state.jobs.length === 0) {
+    var opt = document.createElement("option");
+    opt.textContent = "No jobs yet";
+    sel.appendChild(opt);
+    $("noJobsHint").classList.remove("hidden");
+  } else {
+    $("noJobsHint").classList.add("hidden");
+    state.jobs.forEach(function (j) {
+      var o = document.createElement("option");
+      o.value = j.id;
+      o.textContent = j.name + " — $" + Number(j.rate).toFixed(2) + "/hr";
+      sel.appendChild(o);
+    });
+  }
+  var punchBtn = $("punchBtn");
+  var breakBtn = $("breakBtn");
+  var pill = $("statusPill");
+  if (a) {
+    sel.value = a.jobId;
+    sel.disabled = true;
+    punchBtn.textContent = "PUNCH OUT";
+    punchBtn.className = "btn-big btn-rose";
+    punchBtn.style.width = "100%";
+    breakBtn.disabled = false;
+    if (a.breakStart) {
+      pill.textContent = "On Break";
+      pill.className = "pill pill-break";
+      breakBtn.textContent = "END BREAK";
+    } else {
+      pill.textContent = "On Shift";
+      pill.className = "pill pill-shift";
+      breakBtn.textContent = "START BREAK";
+    }
+    $("activeJobName").textContent = a.jobName + " ($" + Number(a.rate).toFixed(2) + "/hr)";
+  } else {
+    sel.disabled = false;
+    punchBtn.textContent = "PUNCH IN";
+    punchBtn.className = "btn-big btn-green";
+    punchBtn.style.width = "100%";
+    punchBtn.disabled = state.jobs.length === 0;
+    breakBtn.disabled = true;
+    breakBtn.textContent = "START BREAK";
+    pill.textContent = "Clocked Out";
+    pill.className = "pill pill-out";
+    $("activeJobName").textContent = "—";
+    $("timer").textContent = "00:00:00";
+    $("earn").textContent = "$0.00";
+    $("breakInfo").textContent = "Break total: 0 min";
+  }
+  tick();
+}
+
+function tick() {
+  var a = state.activeShift;
+  if (!a) return;
+  var now = Date.now();
+  var breakNow = a.breakStart ? now - a.breakStart : 0;
+  var billableMs = now - a.startTime - a.breakMs - breakNow;
+  if (billableMs < 0) billableMs = 0;
+  $("timer").textContent = fmtDur(billableMs);
+  $("earn").textContent = fmtMoney((billableMs / 3600000) * a.rate);
+  var totalBreakMs = a.breakMs + breakNow;
+  if (a.breakStart) {
+    $("breakInfo").textContent = "On break: " + fmtDur(breakNow) + " (total break " + Math.floor(totalBreakMs / 60000) + " min)";
+  } else {
+    $("breakInfo").textContent = "Break total: " + Math.floor(totalBreakMs / 60000) + " min";
+  }
+}
+
+$("punchBtn").addEventListener("click", function () {
+  if (state.activeShift) {
+    var a = state.activeShift;
+    var end = Date.now();
+    var breakMs = a.breakMs + (a.breakStart ? end - a.breakStart : 0);
+    var billable = Math.max(0, (end - a.startTime - breakMs) / 3600000);
+    var job = jobById(a.jobId);
+    var dailyOT = job ? job.dailyOT : 8;
+    var sp = dailySplit(a.jobId, a.rate, dailyOT, billable, dayKey(a.startTime), null);
+    var shift = {
+      id: uid(),
+      jobId: a.jobId,
+      jobName: a.jobName,
+      rate: a.rate,
+      startTime: a.startTime,
+      endTime: end,
+      breakMinutes: round2(breakMs / 60000),
+      regularHours: sp.regularHours,
+      overtimeHours: sp.overtimeHours,
+      totalPay: sp.totalPay
+    };
+    state.shifts.push(shift);
+    state.activeShift = null;
+    save();
+    tone(660, 330);
+    renderAll();
+  } else {
+    var jobId = $("jobSelect").value;
+    var job = jobById(jobId);
+    if (!job) { alert("Add a job on the Jobs tab first."); return; }
+    state.activeShift = {
+      jobId: job.id,
+      jobName: job.name,
+      rate: job.rate,
+      startTime: Date.now(),
+      breakMs: 0,
+      breakStart: null
+    };
+    save();
+    tone(440, 880);
+    renderAll();
+  }
+});
+
+$("breakBtn").addEventListener("click", function () {
+  var a = state.activeShift;
+  if (!a) return;
+  if (a.breakStart) {
+    a.breakMs += Date.now() - a.breakStart;
+    a.breakStart = null;
+  } else {
+    a.breakStart = Date.now();
+  }
+  save();
+  renderClock();
+});
+
+/* ---------- JOBS TAB ---------- */
+
+function renderJobs() {
+  var list = $("jobList");
+  list.innerHTML = "";
+  if (state.jobs.length === 0) {
+    list.innerHTML = "<p class='muted'>No jobs yet. Tap Add New Job to create one.</p>";
+    return;
+  }
+  state.jobs.forEach(function (j) {
+    var div = document.createElement("div");
+    div.className = "item";
+    div.innerHTML =
+      "<div class='top'><span><span class='dot' style='background:" + escapeHtml(j.color || "#10b981") + ";'></span>" + escapeHtml(j.name) + "</span>" +
+      "<span>$" + Number(j.rate).toFixed(2) + "/hr</span></div>" +
+      "<div class='sub'>Daily overtime after " + j.dailyOT + " hrs &nbsp;•&nbsp; Weekly overtime after " + j.weeklyOT + " hrs</div>" +
+      "<div class='btn-row' style='margin-top:10px;'><button class='small-btn' data-edit='" + j.id + "'>Edit</button>" +
+      "<button class='small-btn btn-rose' data-del='" + j.id + "'>Delete</button></div>";
+    list.appendChild(div);
+  });
+  list.querySelectorAll("[data-edit]").forEach(function (b) {
+    b.addEventListener("click", function () { openJobModal(b.getAttribute("data-edit")); });
+  });
+  list.querySelectorAll("[data-del]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (confirm("Delete this job? Past shifts keep their saved job name.")) {
+        state.jobs = state.jobs.filter(function (j) { return j.id !== b.getAttribute("data-del"); });
+        save();
+        renderAll();
+      }
+    });
+  });
+}
+
+function openJobModal(id) {
+  editingJobId = id || null;
+  if (id) {
+    var j = jobById(id);
+    if (!j) return;
+    $("jobModalTitle").textContent = "Edit Job";
+    $("jobName").value = j.name;
+    $("jobRate").value = j.rate;
+    $("jobColor").value = j.color || "#10b981";
+    $("jobDailyOT").value = j.dailyOT;
+    $("jobWeeklyOT").value = j.weeklyOT;
+    $("jobDeleteBtn").classList.remove("hidden");
+  } else {
+    $("jobModalTitle").textContent = "Add Job";
+    $("jobName").value = "";
+    $("jobRate").value = "45";
+    $("jobColor").value = "#10b981";
+    $("jobDailyOT").value = "8";
+    $("jobWeeklyOT").value = "40";
+    $("jobDeleteBtn").classList.add("hidden");
+  }
+  $("jobModal").classList.add("open");
+}
+
+$("addJobBtn").addEventListener("click", function () { openJobModal(null); });
+$("jobCancelBtn").addEventListener("click", function () { $("jobModal").classList.remove("open"); });
+$("jobDeleteBtn").addEventListener("click", function () {
+  if (editingJobId && confirm("Delete this job? Past shifts keep their saved job name.")) {
+    state.jobs = state.jobs.filter(function (j) { return j.id !== editingJobId; });
+    save();
+    $("jobModal").classList.remove("open");
+    renderAll();
+  }
+});
+$("jobSaveBtn").addEventListener("click", function () {
+  var name = $("jobName").value.trim();
+  var rate = parseFloat($("jobRate").value);
+  var dailyOT = parseFloat($("jobDailyOT").value);
+  var weeklyOT = parseFloat($("jobWeeklyOT").value);
+  if (!name) { alert("Type a job name."); return; }
+  if (isNaN(rate) || rate < 0) { alert("Type a valid hourly rate."); return; }
+  if (isNaN(dailyOT) || dailyOT <= 0) { alert("Type a valid daily overtime threshold."); return; }
+  if (isNaN(weeklyOT) || weeklyOT <= 0) { alert("Type a valid weekly overtime threshold."); return; }
+  if (editingJobId) {
+    var j = jobById(editingJobId);
+    if (j) {
+      j.name = name; j.rate = rate; j.color = $("jobColor").value; j.dailyOT = dailyOT; j.weeklyOT = weeklyOT;
+    }
+  } else {
+    state.jobs.push({ id: uid(), name: name, rate: rate, color: $("jobColor").value, dailyOT: dailyOT, weeklyOT: weeklyOT });
+  }
+  save();
+  $("jobModal").classList.remove("open");
+  renderAll();
+});
+
+/* ---------- TIMESHEETS TAB ---------- */
+
+function filteredShifts() {
+  var now = new Date();
+  var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var mon = mondayOf(today);
+  var nextMon = new Date(mon); nextMon.setDate(mon.getDate() + 7);
+  var prevMon = new Date(mon); prevMon.setDate(mon.getDate() - 7);
+  var out = state.shifts.filter(function (s) {
+    var t = s.startTime;
+    if (currentFilter === "week") return t >= mon.getTime() && t < nextMon.getTime();
+    if (currentFilter === "last") return t >= prevMon.getTime() && t < mon.getTime();
+    if (currentFilter === "month") {
+      var d = new Date(t);
+      return d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth();
+    }
+    return true;
+  });
+  out.sort(function (a, b) { return b.startTime - a.startTime; });
+  return out;
+}
+
+function renderTimesheets() {
+  var rows = filteredShifts();
+  var t = periodTotals(rows);
+  $("tsTotals").innerHTML =
+    "Total hours: <b>" + t.totalHours.toFixed(2) + "</b><br>" +
+    "Regular hours: <b>" + t.regularHours.toFixed(2) + "</b><br>" +
+    "Overtime hours: <b>" + t.overtimeHours.toFixed(2) + "</b><br>" +
+    "Gross pay: <b>" + fmtMoney(t.totalPay) + "</b>";
+  var list = $("shiftList");
+  list.innerHTML = "";
+  if (rows.length === 0) {
+    list.innerHTML = "<p class='muted'>No shifts in this period yet.</p>";
+    return;
+  }
+  rows.forEach(function (s) {
+    var job = jobById(s.jobId);
+    var color = job ? (job.color || "#10b981") : "#10b981";
+    var total = round2(s.regularHours + s.overtimeHours);
+    var div = document.createElement("div");
+    div.className = "item";
+    div.innerHTML =
+      "<div class='top'><span><span class='dot' style='background:" + escapeHtml(color) + ";'></span>" + escapeHtml(s.jobName) + "</span>" +
+      "<span>" + fmtDateNice(s.startTime) + "</span></div>" +
+      "<div class='sub'>" + fmtTime(s.startTime) + " to " + fmtTime(s.endTime) + " &nbsp;•&nbsp; Break " + s.breakMinutes + " min &nbsp;•&nbsp; Rate $" + Number(s.rate).toFixed(2) + "/hr</div>" +
+      "<div class='sub'>" + total.toFixed(2) + " hrs total (" + s.regularHours.toFixed(2) + " regular, " + s.overtimeHours.toFixed(2) + " overtime)</div>" +
+      "<div class='pay'>" + fmtMoney(s.totalPay) + "</div>" +
+      "<div class='btn-row' style='margin-top:10px;'><button class='small-btn' data-edit='" + s.id + "'>Edit</button>" +
+      "<button class='small-btn btn-rose' data-del='" + s.id + "'>Delete</button></div>";
+    list.appendChild(div);
+  });
+  list.querySelectorAll("[data-edit]").forEach(function (b) {
+    b.addEventListener("click", function () { openShiftModal(b.getAttribute("data-edit")); });
+  });
+  list.querySelectorAll("[data-del]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (confirm("Delete this shift?")) {
+        state.shifts = state.shifts.filter(function (s) { return s.id !== b.getAttribute("data-del"); });
+        save();
+        renderAll();
+      }
+    });
+  });
+}
+
+function fillShiftJobSelect(selectedId, fallbackName) {
+  var sel = $("shiftJob");
+  sel.innerHTML = "";
+  state.jobs.forEach(function (j) {
+    var o = document.createElement("option");
+    o.value = j.id;
+    o.textContent = j.name + " — $" + Number(j.rate).toFixed(2) + "/hr";
+    sel.appendChild(o);
+  });
+  if (selectedId && !jobById(selectedId)) {
+    var o = document.createElement("option");
+    o.value = selectedId;
+    o.textContent = fallbackName + " (job deleted)";
+    sel.appendChild(o);
+  }
+  if (selectedId) sel.value = selectedId;
+}
+
+function openShiftModal(id) {
+  editingShiftId = id || null;
+  if (id) {
+    var s = null;
+    state.shifts.forEach(function (x) { if (x.id === id) s = x; });
+    if (!s) return;
+    $("shiftModalTitle").textContent = "Edit Shift";
+    fillShiftJobSelect(s.jobId, s.jobName);
+    $("shiftDate").value = fmtDate(s.startTime);
+    $("shiftStart").value = fmtTime(s.startTime);
+    $("shiftEnd").value = fmtTime(s.endTime);
+    $("shiftBreak").value = s.breakMinutes;
+    $("shiftDeleteBtn").classList.remove("hidden");
+  } else {
+    if (state.jobs.length === 0) { alert("Add a job on the Jobs tab first."); return; }
+    $("shiftModalTitle").textContent = "Add Shift";
+    fillShiftJobSelect(state.jobs[0].id, "");
+    var now = new Date();
+    $("shiftDate").value = fmtDate(now.getTime());
+    $("shiftStart").value = "07:00";
+    $("shiftEnd").value = "15:00";
+    $("shiftBreak").value = "0";
+    $("shiftDeleteBtn").classList.add("hidden");
+  }
+  $("shiftModal").classList.add("open");
+}
+
+$("addShiftBtn").addEventListener("click", function () { openShiftModal(null); });
+$("shiftCancelBtn").addEventListener("click", function () { $("shiftModal").classList.remove("open"); });
+$("shiftDeleteBtn").addEventListener("click", function () {
+  if (editingShiftId && confirm("Delete this shift?")) {
+    state.shifts = state.shifts.filter(function (s) { return s.id !== editingShiftId; });
+    save();
+    $("shiftModal").classList.remove("open");
+    renderAll();
+  }
+});
+$("shiftSaveBtn").addEventListener("click", function () {
+  var jobId = $("shiftJob").value;
+  var job = jobById(jobId);
+  var dateVal = $("shiftDate").value;
+  var startVal = $("shiftStart").value;
+  var endVal = $("shiftEnd").value;
+  var breakMin = parseFloat($("shiftBreak").value);
+  if (!dateVal || !startVal || !endVal) { alert("Fill in the date, start time, and end time."); return; }
+  if (isNaN(breakMin) || breakMin < 0) { alert("Break minutes must be 0 or more."); return; }
+  var parts = dateVal.split("-");
+  var sp = startVal.split(":");
+  var ep = endVal.split(":");
+  var startTime = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), parseInt(sp[0], 10), parseInt(sp[1], 10)).getTime();
+  var endTime = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), parseInt(ep[0], 10), parseInt(ep[1], 10)).getTime();
+  if (endTime <= startTime) { alert("End time must be after start time."); return; }
+  var billable = Math.max(0, (endTime - startTime - breakMin * 60000) / 3600000);
+  if (billable <= 0) { alert("The shift must have billable time after the break."); return; }
+  var jobName, rate, dailyOT;
+  if (job) { jobName = job.name; rate = job.rate; dailyOT = job.dailyOT; }
+  else if (editingShiftId) {
+    var old = null;
+    state.shifts.forEach(function (x) { if (x.id === editingShiftId) old = x; });
+    if (!old) return;
+    jobName = old.jobName; rate = old.rate; dailyOT = 8;
+  } else { alert("Pick a job."); return; }
+  var split = dailySplit(jobId, rate, dailyOT, billable, dayKey(startTime), editingShiftId);
+  if (editingShiftId) {
+    var s = null;
+    state.shifts.forEach(function (x) { if (x.id === editingShiftId) s = x; });
+    if (!s) return;
+    s.jobId = jobId; s.jobName = jobName; s.rate = rate; s.startTime = startTime; s.endTime = endTime;
+    s.breakMinutes = round2(breakMin); s.regularHours = split.regularHours; s.overtimeHours = split.overtimeHours; s.totalPay = split.totalPay;
+  } else {
+    state.shifts.push({
+      id: uid(), jobId: jobId, jobName: jobName, rate: rate,
+      startTime: startTime, endTime: endTime, breakMinutes: round2(breakMin),
+      regularHours: split.regularHours, overtimeHours: split.overtimeHours, totalPay: split.totalPay
+    });
+  }
+  save();
+  $("shiftModal").classList.remove("open");
+  renderAll();
+});
+
+$("filterBar").querySelectorAll("button").forEach(function (b) {
+  b.addEventListener("click", function () {
+    currentFilter = b.getAttribute("data-filter");
+    $("filterBar").querySelectorAll("button").forEach(function (x) { x.classList.remove("on"); });
+    b.classList.add("on");
+    renderTimesheets();
+    renderBackup();
+  });
+});
+
+/* ---------- BACKUP & SETTINGS TAB ---------- */
+
+function filterLabel() {
+  if (currentFilter === "week") return "This Week";
+  if (currentFilter === "last") return "Last Week";
+  if (currentFilter === "month") return "This Month";
+  return "All Time";
+}
+
+function buildSummary() {
+  var rows = filteredShifts();
+  var t = periodTotals(rows);
+  var txt = "CrewClock Timesheet — " + filterLabel() + "\n";
+  txt += "Total hours: " + t.totalHours.toFixed(2) + " (Regular " + t.regularHours.toFixed(2) + ", Overtime " + t.overtimeHours.toFixed(2) + ")\n";
+  txt += "Gross pay: " + fmtMoney(t.totalPay) + "\n\n";
+  rows.forEach(function (s) {
+    var total = round2(s.regularHours + s.overtimeHours);
+    txt += fmtDate(s.startTime) + " — " + s.jobName + " — " + fmtTime(s.startTime) + " to " + fmtTime(s.endTime) +
+      " — " + total.toFixed(2) + " hrs (" + s.regularHours.toFixed(2) + " reg, " + s.overtimeHours.toFixed(2) + " OT) — " + fmtMoney(s.totalPay) + "\n";
+  });
+  if (rows.length === 0) txt += "No shifts in this period.\n";
+  return txt;
+}
+
+function renderBackup() {
+  $("phoneInput").value = state.supervisorPhone;
+  var txt = buildSummary();
+  $("summaryText").textContent = txt;
+  var phone = state.supervisorPhone.replace(/[^\d+]/g, "");
+  var base = phone ? "sms:" + phone + "?body=" : "sms:?body=";
+  $("smsBtn").setAttribute("href", base + encodeURIComponent(txt));
+}
+
+$("phoneInput").addEventListener("input", function () {
+  state.supervisorPhone = $("phoneInput").value;
+  save();
+  renderBackup();
+});
+
+function downloadFile(filename, content, type) {
+  var blob = new Blob([content], { type: type });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+
+$("csvBtn").addEventListener("click", function () {
+  var rows = filteredShifts();
+  var csv = "﻿Date,Job,Rate,Start,End,Break (min),Regular Hours,Overtime Hours,Total Hours,Total Pay\n";
+  rows.forEach(function (s) {
+    var total = round2(s.regularHours + s.overtimeHours);
+    var cells = [
+      fmtDate(s.startTime),
+      '"' + String(s.jobName).replace(/"/g, '""') + '"',
+      s.rate,
+      fmtTime(s.startTime),
+      fmtTime(s.endTime),
+      s.breakMinutes,
+      s.regularHours,
+      s.overtimeHours,
+      total,
+      s.totalPay.toFixed(2)
+    ];
+    csv += cells.join(",") + "\n";
+  });
+  downloadFile("crewclock-timesheet.csv", csv, "text/csv");
+});
+
+$("jsonBtn").addEventListener("click", function () {
+  downloadFile("crewclock-backup.json", JSON.stringify(state, null, 2), "application/json");
+});
+
+function validBackup(o) {
+  if (!o || typeof o !== "object" || !Array.isArray(o.jobs) || !Array.isArray(o.shifts)) return false;
+  for (var i = 0; i < o.jobs.length; i++) {
+    var j = o.jobs[i];
+    if (typeof j.id !== "string" || typeof j.name !== "string" || typeof j.rate !== "number" || !isFinite(j.rate)) return false;
+  }
+  var fields = ["id", "jobId", "jobName", "rate", "startTime", "endTime", "breakMinutes", "regularHours", "overtimeHours", "totalPay"];
+  for (var k = 0; k < o.shifts.length; k++) {
+    var s = o.shifts[k];
+    for (var f = 0; f < fields.length; f++) { if (!(fields[f] in s)) return false; }
+    if (typeof s.id !== "string" || typeof s.jobId !== "string" || typeof s.jobName !== "string") return false;
+    var nums = ["rate", "startTime", "endTime", "breakMinutes", "regularHours", "overtimeHours", "totalPay"];
+    for (var n = 0; n < nums.length; n++) { if (typeof s[nums[n]] !== "number" || !isFinite(s[nums[n]])) return false; }
+    if (s.endTime < s.startTime) return false;
+  }
+  if (o.activeShift !== undefined && o.activeShift !== null) {
+    var a = o.activeShift;
+    if (typeof a.jobId !== "string" || typeof a.startTime !== "number") return false;
+  }
+  return true;
+}
+
+$("restoreInput").addEventListener("change", function () {
+  var file = $("restoreInput").files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    var ok = false;
+    try {
+      var o = JSON.parse(reader.result);
+      if (validBackup(o)) {
+        state = { jobs: o.jobs, shifts: o.shifts, activeShift: o.activeShift || null, supervisorPhone: o.supervisorPhone || "" };
+        save();
+        renderAll();
+        ok = true;
+      }
+    } catch (e) { ok = false; }
+    if (ok) { alert("Backup restored."); }
+    else { alert("That file is not a valid CrewClock backup. Nothing was changed."); }
+    $("restoreInput").value = "";
+  };
+  reader.readAsText(file);
+});
+
+$("clearBtn").addEventListener("click", function () {
+  if (confirm("Delete ALL jobs and shifts on this phone? This cannot be undone.")) {
+    state = { jobs: [], shifts: [], activeShift: null, supervisorPhone: "" };
+    save();
+    renderAll();
+  }
+});
+
+/* ---------- TABS + INIT ---------- */
+
+function showTab(name) {
+  ["clock", "timesheets", "jobs", "backup"].forEach(function (t) {
+    $("tab-" + t).classList.toggle("hidden", t !== name);
+  });
+  document.querySelectorAll("#tabBar button").forEach(function (b) {
+    b.classList.toggle("on", b.getAttribute("data-tab") === name);
+  });
+  if (name === "backup") renderBackup();
+}
+
+document.querySelectorAll("#tabBar button").forEach(function (b) {
+  b.addEventListener("click", function () { showTab(b.getAttribute("data-tab")); });
+});
+
+function renderAll() {
+  renderClock();
+  renderJobs();
+  renderTimesheets();
+  renderBackup();
+}
+
+renderAll();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
